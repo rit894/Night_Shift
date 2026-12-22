@@ -1,0 +1,40 @@
+{
+  "name": "night_shift",
+  "version": "1.0.0",
+  "description": "a small team of AI agents that takes care of a boring developer job overnight. Write it with Tirion, Sonar's coding agent, run it on Omega, Future AGI's agent framework, and wake up to code that's checked and holds up.",
+  "main": "dist/index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "handoff": "tsx src/index.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rit894/Night_Shift.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/rit894/Night_Shift/issues"
+  },
+  "homepage": "https://github.com/rit894/Night_Shift#readme",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.9.0",
+    "@future-agi/omega-memory": "^1.9.0",
+    "@future-agi/omega-sdk": "^1.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}
