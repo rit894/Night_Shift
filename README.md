@@ -39,9 +39,10 @@ Note: Do not commit `.env`. Omega runtime agents have read-only allowlisted file
 - **Omega** (by Future AGI, CLI `1.9.0` & `@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory` `1.9.0`): multi-agent team (`defineTeam`) and runtime framework.
 - **Runtime model and provider:** Google Gemini API (`google:gemini-3.5-flash-lite` for both Omega runtime inference and Tirion code generation; an initial attempt on `gemini-3.8-flash` hit a quota/rate limit and was stopped).
 - **Other AI tools used:** Antigravity (Gemini Helium) acted as coordinator, reviewer, command runner, and prompt author; Claude authored the Phase 1 specification prompt.
+- **ChatGPT/Codex:** project analysis, architecture review, progress verification, and guidance.
 
-## License Note
-No `LICENSE` file has been added yet (`package.json` currently holds the `npm init` default `ISC`); pending repository owner decision.
+## License
+Licensed under the [MIT License](LICENSE).
 
 ## Phase 4 Handoff Reference
 See [docs/PHASE4_TEAMMATE_NOTE.md](docs/PHASE4_TEAMMATE_NOTE.md) for schemas, statuses, validation instructions, and a sanitised real example.
