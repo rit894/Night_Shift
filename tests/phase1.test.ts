@@ -25,6 +25,10 @@ import {
   type WorkerResult,
   type RunState,
 } from "../src/contracts.js";
+import {
+  canonicalizeJson,
+  verifyHandoffMatch,
+} from "../src/workflow.js";
 
 test("1. Task validation", async () => {
   const validDraft = {
@@ -262,5 +266,156 @@ test("4. Out-of-scope file access", async () => {
     assert.throws(() => {
       getRunDir("runs", r);
     });
+  }
+});
+
+test("5. Valid complete handoff", () => {
+  const task = { instruction: "do work", inputFiles: ["README.md"] };
+
+  // Direct strings
+  const res1 = verifyHandoffMatch(JSON.stringify(task), JSON.stringify(task));
+  assert.equal(res1.matched, true);
+  assert.equal(res1.method, "canonical-json");
+
+  // Omega wrappers
+  const res2 = verifyHandoffMatch({ content: JSON.stringify(task) }, { content: JSON.stringify(task) });
+  assert.equal(res2.matched, true);
+
+  const res3 = verifyHandoffMatch({ content: task }, { content: task });
+  assert.equal(res3.matched, true);
+
+  const res4 = verifyHandoffMatch([{ type: "text", text: JSON.stringify(task) }], [{ type: "text", text: JSON.stringify(task) }]);
+  assert.equal(res4.matched, true);
+
+  const res5 = verifyHandoffMatch({ input: { content: JSON.stringify(task) } }, { input: { content: JSON.stringify(task) } });
+  assert.equal(res5.matched, true);
+});
+
+test("6. Truncated handoff", () => {
+  const truncatedJson = '{"instruction": "do work", "inputFiles": ["README';
+  const truncatedFence = '```json\n{"instruction": "do work"\n';
+
+  const r1 = verifyHandoffMatch(truncatedJson, truncatedJson);
+  assert.equal(r1.matched, false);
+  assert.equal(r1.method, "none");
+
+  const r2 = verifyHandoffMatch(truncatedFence, truncatedFence);
+  assert.equal(r2.matched, false);
+  assert.equal(r2.method, "none");
+});
+
+test("7. Modified task instructions", () => {
+  const pOut = { instruction: "original instruction here", inputFiles: ["README.md"] };
+  const wIn = { instruction: "modified instruction here", inputFiles: ["README.md"] };
+
+  const res = verifyHandoffMatch(pOut, wIn);
+  assert.equal(res.matched, false);
+  assert.equal(res.method, "canonical-json");
+  assert.ok(res.reason?.includes("instruction"));
+});
+
+test("8. Matching first 80 characters but different remaining content", () => {
+  const base = "A".repeat(100);
+  const pOut = { instruction: base + " planner specific ending", inputFiles: ["README.md"] };
+  const wIn = { instruction: base + " worker different ending", inputFiles: ["README.md"] };
+
+  const res = verifyHandoffMatch(pOut, wIn);
+  assert.equal(res.matched, false);
+  assert.ok(res.reason?.includes("instruction"));
+});
+
+test("9. Missing or malformed Worker input", () => {
+  const pOut = { instruction: "do work", inputFiles: ["README.md"] };
+  const badInputs = [
+    undefined,
+    null,
+    "",
+    "   ",
+    "{bad json",
+    "[]",
+    "123",
+  ];
+
+  for (const input of badInputs) {
+    const res = verifyHandoffMatch(pOut, input);
+    assert.equal(res.matched, false);
+    assert.equal(res.method, "none");
+  }
+
+  const emptyObj = verifyHandoffMatch(pOut, "{}");
+  assert.equal(emptyObj.matched, false);
+  assert.equal(emptyObj.method, "canonical-json");
+});
+
+test("10. Equivalent JSON with different property ordering", () => {
+  const objA = { instruction: "do work", inputFiles: ["README.md"], acceptanceCheck: "check" };
+  const objB = { acceptanceCheck: "check", inputFiles: ["README.md"], instruction: "do work" };
+
+  const res = verifyHandoffMatch(
+    "   ```json\n" + JSON.stringify(objA) + "\n```   ",
+    JSON.stringify(objB)
+  );
+  assert.equal(res.matched, true);
+  assert.equal(res.method, "canonical-json");
+  assert.equal(canonicalizeJson(objA), canonicalizeJson(objB));
+});
+
+test("11. Numeric token-count preservation", () => {
+  const meta = {
+    inputTokens: 150,
+    outputTokens: 50,
+    reasoningTokens: 10,
+    totalTokens: 210,
+    promptTokens: 140,
+    completionTokens: 60,
+    cacheReadInputTokens: 20,
+    cacheWriteInputTokens: 10,
+    usage: {
+      inputTokens: 100,
+      outputTokens: 30,
+    },
+    apiKey: "secret-key-string",
+    inputTokensStr: "should-redact",
+  };
+
+  const sanitized = sanitizeMetadata(meta) as Record<string, unknown>;
+  assert.equal(sanitized.inputTokens, 150);
+  assert.equal(sanitized.outputTokens, 50);
+  assert.equal(sanitized.reasoningTokens, 10);
+  assert.equal(sanitized.totalTokens, 210);
+  assert.equal(sanitized.promptTokens, 140);
+  assert.equal(sanitized.completionTokens, 60);
+  assert.equal(sanitized.cacheReadInputTokens, 20);
+  assert.equal(sanitized.cacheWriteInputTokens, 10);
+  assert.equal((sanitized.usage as Record<string, unknown>).inputTokens, 100);
+  assert.equal(sanitized.apiKey, "[REDACTED]");
+  assert.equal(sanitized.inputTokensStr, "[REDACTED]");
+});
+
+test("12. Sensitive credential redaction", () => {
+  const synthetic1 = "AIza" + "0".repeat(35);
+  const synthetic2 = "sk-" + "a".repeat(24);
+  const synthetic3 = "ghp_" + "b".repeat(36);
+  const synthetic4 = "Bearer " + "c".repeat(24);
+
+  const sensitive = {
+    apiKey: "123",
+    api_key: "123",
+    authToken: "123",
+    accessToken: "123",
+    secret: "123",
+    password: "123",
+    cookie: "123",
+    authorization: "123",
+    credential: "123",
+    syn1: synthetic1,
+    syn2: synthetic2,
+    syn3: synthetic3,
+    syn4: synthetic4,
+  };
+
+  const sanitized = sanitizeMetadata(sensitive);
+  for (const k of Object.keys(sensitive)) {
+    assert.equal((sanitized as Record<string, unknown>)[k], "[REDACTED]");
   }
 });

@@ -25,6 +25,13 @@ import {
 } from "./persistence.js";
 import { createAuditOmegaSetup } from "./agents.js";
 import type { TraceEvent, TraceSink } from "@future-agi/omega-core";
+import {
+  WorkflowOutputLike,
+  extractFailedStepError,
+  isTransientWorkflowError,
+  shouldRetryWorkflowResult,
+  runWorkflowWithRetry,
+} from "./retry.js";
 
 export interface HandoffConfig {
   repoRoot: string;
@@ -121,6 +128,178 @@ export function extractJsonObject(raw: unknown): unknown {
   }
 }
 
+export interface HandoffVerificationResult {
+  matched: boolean;
+  method: "canonical-json" | "none";
+  reason: string;
+}
+
+export function canonicalizeJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return "[" + value.map((item) => canonicalizeJson(item)).join(",") + "]";
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  const parts: string[] = [];
+  for (const k of keys) {
+    const v = obj[k];
+    if (v === undefined) {
+      continue;
+    }
+    parts.push(JSON.stringify(k) + ":" + canonicalizeJson(v));
+  }
+  return "{" + parts.join(",") + "}";
+}
+
+export function unwrapOmegaPayload(raw: unknown): unknown {
+  let curr = raw;
+  for (let hop = 0; hop < 5; hop++) {
+    if (typeof curr === "string") {
+      return curr;
+    }
+    if (Array.isArray(curr) && curr.length === 1) {
+      const item = curr[0];
+      if (item !== null && typeof item === "object") {
+        const itemObj = item as Record<string, unknown>;
+        if (itemObj["type"] === "text" && typeof itemObj["text"] === "string") {
+          curr = itemObj["text"];
+          continue;
+        }
+      }
+      return curr;
+    }
+    if (curr !== null && typeof curr === "object" && !Array.isArray(curr)) {
+      const obj = curr as Record<string, unknown>;
+      if ("instruction" in obj && "inputFiles" in obj) {
+        return obj;
+      }
+      const keys = Object.keys(obj);
+      if (typeof obj["content"] === "string") {
+        curr = obj["content"];
+        continue;
+      }
+      if (obj["content"] !== undefined && obj["content"] !== null && keys.length <= 3) {
+        curr = obj["content"];
+        continue;
+      }
+      if (typeof obj["text"] === "string" && keys.length <= 3) {
+        curr = obj["text"];
+        continue;
+      }
+      if (obj["input"] !== undefined && obj["input"] !== null && keys.length === 1) {
+        curr = obj["input"];
+        continue;
+      }
+      if (obj["message"] !== null && typeof obj["message"] === "object" && keys.length === 1) {
+        const msgObj = obj["message"] as Record<string, unknown>;
+        if ("content" in msgObj) {
+          curr = msgObj;
+          continue;
+        }
+      }
+      if (Array.isArray(obj["inputs"]) && obj["inputs"].length === 1 && keys.length === 1) {
+        curr = obj["inputs"][0];
+        continue;
+      }
+      return obj;
+    }
+    return curr;
+  }
+  return curr;
+}
+
+export function parseHandoffObject(
+  raw: unknown,
+  label: string
+): { ok: true; value: Record<string, unknown> } | { ok: false; reason: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: false, reason: label + " is missing or null" };
+  }
+  const unwrapped = unwrapOmegaPayload(raw);
+  if (typeof unwrapped === "string") {
+    const trimmed = unwrapped.trim();
+    if (trimmed === "") {
+      return { ok: false, reason: label + " is empty" };
+    }
+    let text = trimmed;
+    if (text.startsWith("```") && text.endsWith("```")) {
+      const firstNewline = text.indexOf("\n");
+      if (firstNewline !== -1) {
+        text = text.slice(firstNewline + 1);
+      }
+      if (text.endsWith("```")) {
+        text = text.slice(0, text.length - 3);
+      }
+      text = text.trim();
+    }
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return { ok: false, reason: label + " is not a JSON object or string" };
+      }
+      return { ok: true, value: parsed as Record<string, unknown> };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { ok: false, reason: label + " is malformed or truncated JSON: " + msg };
+    }
+  }
+  if (unwrapped !== null && typeof unwrapped === "object" && !Array.isArray(unwrapped)) {
+    return { ok: true, value: unwrapped as Record<string, unknown> };
+  }
+  return { ok: false, reason: label + " is not a JSON object or string" };
+}
+
+export function verifyHandoffMatch(
+  plannerOutput: unknown,
+  workerInput: unknown
+): HandoffVerificationResult {
+  try {
+    const pRes = parseHandoffObject(plannerOutput, "Planner output");
+    if (!pRes.ok) {
+      return { matched: false, method: "none", reason: pRes.reason };
+    }
+    const wRes = parseHandoffObject(workerInput, "Worker input");
+    if (!wRes.ok) {
+      return { matched: false, method: "none", reason: wRes.reason };
+    }
+    const plannerObj = pRes.value;
+    const workerObj = wRes.value;
+
+    const canonicalPlanner = canonicalizeJson(plannerObj);
+    const canonicalWorker = canonicalizeJson(workerObj);
+
+    if (canonicalPlanner === canonicalWorker) {
+      return {
+        matched: true,
+        method: "canonical-json",
+        reason: "Complete canonical JSON match between Planner output and Worker input.",
+      };
+    }
+
+    const allKeys = Array.from(
+      new Set([...Object.keys(plannerObj), ...Object.keys(workerObj)])
+    ).sort();
+    const diffKeys: string[] = [];
+    for (const k of allKeys) {
+      const pVal = Object.hasOwn(plannerObj, k) ? canonicalizeJson(plannerObj[k]) : "<missing>";
+      const wVal = Object.hasOwn(workerObj, k) ? canonicalizeJson(workerObj[k]) : "<missing>";
+      if (pVal !== wVal) {
+        diffKeys.push(k);
+      }
+    }
+    return {
+      matched: false,
+      method: "canonical-json",
+      reason: "Handoff content mismatch on field(s): " + diffKeys.join(", "),
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { matched: false, method: "none", reason: "Unexpected exception during handoff verification: " + msg };
+  }
+}
 export function extractStepText(raw: unknown): string {
   if (typeof raw === "string") {
     return raw;
@@ -251,23 +430,20 @@ export async function runAuditHandoff(config?: HandoffConfig): Promise<{
     const initialPrompt =
       "Inspect the allowlisted files (README.md, package.json, .env.example) using list_allowlisted_files and read_allowlisted_file. Produce a structured JSON audit task for the Worker verifying whether README.md accurately documents package.json npm scripts and essential setup instructions.";
 
-    let attempt = 0;
-    let workflowOutput: any = null;
-
-    while (true) {
-      try {
-        workflowOutput = await omegaSetup.app.runWorkflow(
+    const { output: workflowOutput, attempts: workflowAttempts } = await runWorkflowWithRetry(
+      async () => {
+        return (await omegaSetup.app.runWorkflow(
           omegaSetup.team,
           initialPrompt,
           {
             signal: AbortSignal.timeout(cfg.timeoutMs * 3),
           }
-        );
-        break;
-      } catch (err) {
-        if (attempt < cfg.maxRetries && omegaSetup.isRetryableModelError(err)) {
-          attempt++;
-          const reason = String(sanitizeMetadata(err instanceof Error ? err.message : String(err)));
+        )) as WorkflowOutputLike;
+      },
+      {
+        maxRetries: cfg.maxRetries,
+        isRetryableThrown: omegaSetup.isRetryableModelError,
+        onRetry: async (info) => {
           await appendEvent(runDir, {
             eventId: `evt-${Math.random().toString(36).slice(2, 10)}`,
             timestamp: utcNow(),
@@ -276,22 +452,19 @@ export async function runAuditHandoff(config?: HandoffConfig): Promise<{
             agent: "orchestrator",
             eventType: "agent.retry",
             status: "info",
-            metadata: sanitizeMetadata({ attempt, reason }) as Record<string, unknown>,
+            metadata: sanitizeMetadata({ attempt: info.attempt, reason: info.reason }) as Record<string, unknown>,
           });
-          await new Promise((resolve) => setTimeout(resolve, 2000));
-          continue;
-        }
-        throw err;
+        },
       }
-    }
+    );
 
     await Promise.allSettled(pendingTraceWrites);
 
     if (workflowOutput.status !== "succeeded") {
       const errText = String(
-        sanitizeMetadata(workflowOutput.error ?? JSON.stringify(workflowOutput))
+        sanitizeMetadata(extractFailedStepError(workflowOutput))
       );
-      throw new Error(`Workflow failed with status ${workflowOutput.status}: ${errText}`);
+      throw new Error("Workflow failed: " + errText);
     }
 
     const steps = workflowOutput.steps ?? [];
@@ -347,16 +520,7 @@ export async function runAuditHandoff(config?: HandoffConfig): Promise<{
     await saveState(runDir, state);
 
     // Check handoff proof
-    const workerInputText = extractStepText(workerStep.input);
-    const plannerContent = extractStepText(plannerStep.output);
-    const trimmedPlanner = plannerContent.trim();
-    const handoffInputMatched =
-      trimmedPlanner.length > 0 &&
-      workerInputText.includes(trimmedProvenanceSlice(trimmedPlanner));
-
-    function trimmedProvenanceSlice(s: string): string {
-      return s.slice(0, Math.min(80, s.length));
-    }
+    const handoffVerification = verifyHandoffMatch(plannerStep.output, workerStep.input);
 
     await appendEvent(runDir, {
       eventId: `evt-${Math.random().toString(36).slice(2, 10)}`,
@@ -366,8 +530,31 @@ export async function runAuditHandoff(config?: HandoffConfig): Promise<{
       agent: "planner",
       eventType: "handoff.started",
       status: "started",
-      metadata: { targetAgent: "worker" },
+      metadata: {
+        targetAgent: "worker",
+        handoffInputMatched: handoffVerification.matched,
+        handoffVerificationMethod: handoffVerification.method,
+      },
     });
+
+    if (!handoffVerification.matched) {
+      await appendEvent(runDir, {
+        eventId: `evt-${Math.random().toString(36).slice(2, 10)}`,
+        timestamp: workerStep.startedAt ?? utcNow(),
+        runId,
+        taskId,
+        agent: "orchestrator",
+        eventType: "handoff.completed",
+        status: "failed",
+        durationMs: 0,
+        metadata: {
+          handoffInputMatched: false,
+          handoffVerificationMethod: handoffVerification.method,
+          handoffVerificationReason: handoffVerification.reason,
+        },
+      });
+      throw new Error("Handoff verification failed: " + handoffVerification.reason);
+    }
 
     // Parse Worker output
     const workerRawJson = extractJsonObject(workerStep.output);
@@ -410,7 +597,9 @@ export async function runAuditHandoff(config?: HandoffConfig): Promise<{
       status: savedResult.status,
       durationMs: workerDurationMs,
       metadata: {
-        handoffInputMatched,
+        handoffInputMatched: handoffVerification.matched,
+        handoffVerificationMethod: handoffVerification.method,
+        handoffVerificationReason: handoffVerification.reason,
         acceptanceCheckPassed: savedResult.acceptanceCheckPassed,
         filesInspected: savedResult.filesInspected,
       },
@@ -471,6 +660,7 @@ export async function runAuditHandoff(config?: HandoffConfig): Promise<{
       eventType: finalEventType,
       status: state.status,
       metadata: sanitizeMetadata({
+        workflowAttempts,
         modelCalls,
         sawUsage,
         inputTokens: sawUsage ? inputTokens : undefined,
