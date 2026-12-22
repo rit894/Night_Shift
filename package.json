@@ -10,6 +10,10 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "investigate": "tsx src/investigate-cli.ts",
+    "sample:setup": "tsx src/sample-cli.ts setup",
+    "sample:test": "tsx src/sample-cli.ts test",
+    "sample:investigate": "tsx src/sample-cli.ts investigate",
+    "phase2:demo": "tsx src/phase2-cli.ts",
     "test": "tsx --test tests/*.test.ts",
     "handoff": "tsx src/index.ts"
   },

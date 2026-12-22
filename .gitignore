@@ -29,6 +29,9 @@ Thumbs.db
 # Omega runtime state
 .omega/
 
+# Generated local Phase 2 sample repository
+.sample-repo/
+
 # Local run evidence
 runs/*
 !runs/.gitkeep
