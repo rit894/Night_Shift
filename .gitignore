@@ -1,0 +1,34 @@
+# Secrets and env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+credentials*.json
+secrets/
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Logs, temp, cache, OS
+*.log
+*.tmp
+*.temp
+.cache/
+.DS_Store
+Thumbs.db
+
+# Omega runtime state
+.omega/
+
+# Local run evidence
+runs/*
+!runs/.gitkeep

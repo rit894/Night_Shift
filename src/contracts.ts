@@ -1,3 +1,4 @@
+import path from "node:path";
 export const SCHEMA_VERSION = "1.0.0";
 
 export const DEFAULT_ALLOWED_FILES = ["README.md", "package.json", ".env.example"] as const;
@@ -101,8 +102,6 @@ export interface RunState {
   error?: string;
 }
 
-import path from "node:path";
-
 export function isIsoUtcTimestamp(value: string): boolean {
   if (typeof value !== "string") return false;
   const isoRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -153,7 +152,14 @@ export function sanitizeMetadata(value: unknown): unknown {
       const sanitizedObj: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(value)) {
         if (/api[-_]?key|token|secret|password|cookie|authorization|credential/i.test(k)) {
-          sanitizedObj[k] = "[REDACTED]";
+          if (
+            typeof v === "number" &&
+            /^(?:input|output|reasoning|total|prompt|completion|cache(?:Read|Write)?(?:Input)?)[_-]?tokens$/i.test(k)
+          ) {
+            sanitizedObj[k] = sanitizeMetadata(v);
+          } else {
+            sanitizedObj[k] = "[REDACTED]";
+          }
         } else {
           sanitizedObj[k] = sanitizeMetadata(v);
         }
@@ -441,7 +447,7 @@ export function validateWorkerResult(
   if (typeof obj["finishedAt"] !== "string" || !isIsoUtcTimestamp(obj["finishedAt"])) {
     errors.push("finishedAt must be a valid ISO UTC timestamp string");
   }
-  if (typeof obj["durationMs"] !== "number" || obj["durationMs"] < 0) {
+  if (typeof obj["durationMs"] !== "number" || !Number.isFinite(obj["durationMs"]) || obj["durationMs"] < 0) {
     errors.push("durationMs must be a non-negative number");
   }
 
@@ -591,7 +597,7 @@ export function validateRunEvent(
     errors.push("status must be a valid RunEvent status");
   }
 
-  if (obj["durationMs"] !== undefined && (typeof obj["durationMs"] !== "number" || obj["durationMs"] < 0)) {
+  if (obj["durationMs"] !== undefined && (typeof obj["durationMs"] !== "number" || !Number.isFinite(obj["durationMs"]) || obj["durationMs"] < 0)) {
     errors.push("durationMs must be a non-negative number if provided");
   }
 
