@@ -142,7 +142,7 @@ test("detectVagueness correctly identifies vague vs concrete messages", () => {
 
 test("isQuoteGrounded handles exact substring, fabricated, short, and null quotes", () => {
   const sources = ["Fix coupon expiry: reject coupons at exactly 30 minutes in service"];
-  
+
   assert.equal(isQuoteGrounded("reject coupons at exactly 30 minutes", sources), true);
   assert.equal(isQuoteGrounded("  REJECT coupons AT exactly 30 minutes  ", sources), true);
   assert.equal(isQuoteGrounded("fabricated quote here", sources), false);
@@ -268,7 +268,7 @@ test("renderInvestigationSummary output contains commit id and claim and does NO
   });
   const sentinel = "SECRET_DIFF_SENTINEL_XYZ_12345";
   const diffText = sentinel;
-  
+
   const summary = renderInvestigationSummary(inv, {
     runDir: "/tmp/run",
     modelUsageNote: "mock"
