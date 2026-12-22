@@ -9,6 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "investigate": "tsx src/investigate-cli.ts",
     "test": "tsx --test tests/*.test.ts",
     "handoff": "tsx src/index.ts"
   },
