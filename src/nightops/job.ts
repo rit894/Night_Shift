@@ -178,7 +178,15 @@ export async function processJob(options: {
 
         const repairOutcome = await withBackoff(
           async () => {
-            if (hasCheckpoint) {
+            const currentRepairRunDir = path.join(runsBaseDir, targetRepairRunId!);
+            const currentCheckpointPath = path.join(currentRepairRunDir, "checkpoint.json");
+            let currentHasCheckpoint = false;
+            try {
+              await fs.access(currentCheckpointPath);
+              currentHasCheckpoint = true;
+            } catch {}
+
+            if (currentHasCheckpoint) {
               return await resumeRepairWorkflow({
                 runId: targetRepairRunId!,
                 repoDir,
@@ -186,6 +194,8 @@ export async function processJob(options: {
                 baseCommitId,
                 projectRoot,
                 runsBaseDir,
+                omegaWorker: deps?.omegaWorker,
+                tirionAdapter: deps?.tirionAdapter,
               });
             } else {
               const inputFilePath = path.join(runsBaseDir, nightRunId, "inputs", `${sha}.json`);
