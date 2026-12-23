@@ -234,11 +234,12 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
   await fs.mkdir(repoDir, { recursive: true });
 
   const couponSourceRaw = await fs.readFile(path.join(projectRoot, "sample", "coupon", "coupon.ts"), "utf8");
-  const couponTestRaw = await fs.readFile(path.join(projectRoot, "sample", "coupon", "coupon.test.ts"));
+  const couponTestRaw = await fs.readFile(path.join(projectRoot, "sample", "coupon", "coupon.test.ts"), "utf8");
   const couponReadmeRaw = await fs.readFile(path.join(projectRoot, "sample", "coupon", "README.md"), "utf8");
 
   const couponSource = normalizeLf(couponSourceRaw);
-  const couponTestBytes = couponTestRaw;
+  const couponTest = normalizeLf(couponTestRaw);
+  const couponTestBytes = Buffer.from(couponTest, "utf8");
   const couponReadme = normalizeLf(couponReadmeRaw);
 
   if (!couponSource.includes("return ageSeconds < COUPON_EXPIRY_SECONDS;")) {
@@ -267,7 +268,7 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
     return stdout.trim();
   };
 
-  await git(["-c", "core.autocrlf=false", "init", "-b", "main"]);
+  await git(["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", "init", "-b", "main"]);
   await git(["config", "core.autocrlf", "false"]);
 
   const baseCouponContent = couponSource.replace(
@@ -279,7 +280,7 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
   await fs.writeFile(path.join(repoDir, "README.md"), couponReadme, "utf8");
 
   await git(["add", "coupon.ts", "coupon.test.ts", "README.md"]);
-  await git(["commit", "-m", "Initialize coupon expiry sample app and fixed-clock boundary tests"], {
+  await git(["-c", "commit.gpgsign=false", "commit", "-m", "Initialize coupon expiry sample app and fixed-clock boundary tests"], {
     GIT_AUTHOR_DATE: "2026-12-22T00:00:00Z",
     GIT_COMMITTER_DATE: "2026-12-22T00:00:00Z"
   });
@@ -292,7 +293,7 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
   );
   await fs.writeFile(path.join(repoDir, "coupon.ts"), faultyCouponContent, "utf8");
   await git(["add", "coupon.ts"]);
-  await git(["commit", "-m", "Reject coupons at or after 30 minutes from issuance"], {
+  await git(["-c", "commit.gpgsign=false", "commit", "-m", "Reject coupons at or after 30 minutes from issuance"], {
     GIT_AUTHOR_DATE: "2026-12-22T00:05:00Z",
     GIT_COMMITTER_DATE: "2026-12-22T00:05:00Z"
   });
@@ -303,7 +304,7 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
   await git(["checkout", "-b", "scenario/correct"]);
   await fs.writeFile(path.join(repoDir, "coupon.ts"), couponSource, "utf8");
   await git(["add", "coupon.ts"]);
-  await git(["commit", "-m", "Reject coupons at or after 30 minutes from issuance"], {
+  await git(["-c", "commit.gpgsign=false", "commit", "-m", "Reject coupons at or after 30 minutes from issuance"], {
     GIT_AUTHOR_DATE: "2026-12-22T00:10:00Z",
     GIT_COMMITTER_DATE: "2026-12-22T00:10:00Z"
   });
@@ -317,7 +318,7 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
   );
   await fs.writeFile(path.join(repoDir, "coupon.ts"), vagueCouponContent, "utf8");
   await git(["add", "coupon.ts"]);
-  await git(["commit", "-m", "Improve coupon handling"], {
+  await git(["-c", "commit.gpgsign=false", "commit", "-m", "Improve coupon handling"], {
     GIT_AUTHOR_DATE: "2026-12-22T00:15:00Z",
     GIT_COMMITTER_DATE: "2026-12-22T00:15:00Z"
   });
