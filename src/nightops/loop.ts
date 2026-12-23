@@ -6,7 +6,7 @@ import { listCandidateCommits } from "./detect.js";
 import { processJob, StopAfterRehearsalError } from "./job.js";
 import { renderMorningReport, type ReportJob } from "../report.js";
 import { auditRun } from "../auditor.js";
-import { BudgetExhaustedError } from "./budget.js";
+import { chargeBudget, BudgetExhaustedError } from "./budget.js";
 import type { RepairStopAfter } from "../phase3-contracts.js";
 
 export interface RunNightOptions {
@@ -166,6 +166,7 @@ export async function runNight(options: RunNightOptions): Promise<void> {
               await saveNightOpsState(runsBaseDir, nightRunId, state);
               await appendNightOpsEvent(runsBaseDir, nightRunId, "job.follow_up", sha, { followUps: state.followUps[sha] });
               try {
+                await chargeBudget({ runsBaseDir, nightRunId, kind: "auditorAgent", state });
                 const auditorAgentFn = deps?.auditorAgent ?? undefined;
                 await auditRun({
                   runDir: path.join(runsBaseDir, pJob.repairRunId),
@@ -176,7 +177,14 @@ export async function runNight(options: RunNightOptions): Promise<void> {
                   agentRunner: auditorAgentFn,
                   force: true,
                 });
-              } catch {}
+              } catch (err) {
+                if (err instanceof BudgetExhaustedError) {
+                  await appendNightOpsEvent(runsBaseDir, nightRunId, "budget.exhausted", undefined, { error: err.message });
+                } else {
+                  const message = err instanceof Error ? err.message : String(err);
+                  await appendNightOpsEvent(runsBaseDir, nightRunId, "job.follow_up_failed", sha, { error: message });
+                }
+              }
               reAudited = true;
               break;
             }
