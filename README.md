@@ -1,4 +1,4 @@
-# Night Shift
+# Night Shift_1
 
 ## Project Overview
 Night Shift 2026 (CommitCheck NightOps) Phases 1–3: a TypeScript multi-agent workflow built with Tirion and executed on Omega (`@future-agi/omega-*`). Phase 1 implements the `Planner -> Worker` README audit and the read-only Omega Commit Investigator (`npm run investigate`). Phase 2 adds deterministic coupon expiry boundary scenarios (`29:59`, `30:00`, `30:01`), fixed-clock tests, and the `Phase3RepairInput` contract. Phase 3 adds strict repair eligibility checks, raw-byte test integrity verification, isolated `repair/<runId>` worktrees, real Omega-to-Tirion repair delegation, atomic checkpointing and crash recovery, portable Git bundles, and validated `Phase4AuditInput` handoff records awaiting independent Phase 4 Auditor and SonarQube verification.
