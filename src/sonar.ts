@@ -460,7 +460,7 @@ export async function runQualityCheck(options: {
     await analyseRevision({
       repoDir,
       revision: baselineRevision,
-      projectVersion: auditId,
+      projectVersion: `${auditId}-baseline`,
       config,
       runScanner,
       fetchImpl,
@@ -472,7 +472,7 @@ export async function runQualityCheck(options: {
     const candidateResult = await analyseRevision({
       repoDir,
       revision: candidateRevision,
-      projectVersion: auditId,
+      projectVersion: `${auditId}-candidate`,
       config,
       runScanner,
       fetchImpl,
