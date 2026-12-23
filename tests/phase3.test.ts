@@ -641,6 +641,36 @@ test("21. Phase4AuditInput validator rejects absolute paths and tampered tests",
 test("22. genuine child-process SIGKILL mid-repair recovers cleanly without duplicate repair", async () => {
   const env = await makeTempEnv();
   const helperPath = path.join(env.runsBaseDir, "kill-child.mjs");
+  const waitWithTimeout = async <T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<T>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Timed out after ${timeoutMs}ms: ${label}`)), timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  };
+
+  const procState: {
+    child: ReturnType<typeof spawn> | null;
+    exited: boolean;
+    exitInfo: { code: number | null; signal: NodeJS.Signals | null } | null;
+    exitPromise: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | null;
+    spawnError: Error | null;
+    stderrTail: string;
+  } = {
+    child: null,
+    exited: false,
+    exitInfo: null,
+    exitPromise: null,
+    spawnError: null,
+    stderrTail: "",
+  };
+
   try {
     const tests = await runCouponTestsForRevision({ repoDir: env.repoDir, ref: env.manifest.scenarios.faulty.commitId, baseCommitId: env.manifest.baseCommitId });
     const rawInput = makeRepairInput(env.manifest, tests);
@@ -670,25 +700,77 @@ test("22. genuine child-process SIGKILL mid-repair recovers cleanly without dupl
           const s = await fs.readFile(p, "utf8");
           await fs.writeFile(p, s.replace("ageSeconds <= COUPON_EXPIRY_SECONDS", "ageSeconds < COUPON_EXPIRY_SECONDS"), "utf8");
           await fs.writeFile(${JSON.stringify(markerFile)}, "ready", "utf8");
-          await new Promise(() => {});
+          const keepAlive = setInterval(() => {}, 1000);
+          await new Promise((_resolve, reject) => {
+            const safetyTimer = setTimeout(() => {
+              clearInterval(keepAlive);
+              reject(new Error("Child helper safety timeout elapsed before SIGKILL"));
+            }, 45000);
+            safetyTimer.unref?.();
+          });
+          clearInterval(keepAlive);
           throw new Error("unreachable");
         }
       });
     `;
     await fs.writeFile(helperPath, helperCode, "utf8");
-    const child = spawn(process.execPath, ["--import", "tsx", helperPath], { cwd: process.cwd(), stdio: "ignore" });
-    const deadline = Date.now() + 20000;
+
+    const childEnv: NodeJS.ProcessEnv = { ...process.env };
+    delete childEnv.NODE_TEST_CONTEXT;
+
+    let resolveExit!: (info: { code: number | null; signal: NodeJS.Signals | null }) => void;
+    procState.exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+      resolveExit = resolve;
+    });
+
+    procState.child = spawn(process.execPath, ["--import", "tsx", helperPath], {
+      cwd: process.cwd(),
+      env: childEnv,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    procState.child.stderr?.setEncoding("utf8");
+    procState.child.stderr?.on("data", (chunk: string) => {
+      procState.stderrTail = (procState.stderrTail + chunk).slice(-2000);
+    });
+    procState.child.once("error", (err) => {
+      procState.spawnError = err;
+      if (!procState.exited) {
+        procState.exited = true;
+        procState.exitInfo = { code: null, signal: null };
+        resolveExit(procState.exitInfo);
+      }
+    });
+    procState.child.once("exit", (code, signal) => {
+      if (!procState.exited) {
+        procState.exited = true;
+        procState.exitInfo = { code, signal };
+        resolveExit(procState.exitInfo);
+      }
+    });
+
+    const deadline = Date.now() + 25000;
+    let markerSeen = false;
     while (Date.now() < deadline) {
+      if (procState.spawnError) {
+        throw new Error(`Child spawn failed before marker: ${procState.spawnError.message}`);
+      }
       try {
         await fs.access(markerFile);
+        markerSeen = true;
         break;
       } catch {
+        if (procState.exited) {
+          throw new Error(`Child exited early before writing marker (code=${procState.exitInfo?.code}, signal=${procState.exitInfo?.signal}): ${procState.stderrTail}`);
+        }
         await new Promise((r) => setTimeout(r, 100));
       }
     }
-    await fs.access(markerFile);
-    child.kill("SIGKILL");
-    await new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    assert.equal(markerSeen, true, `Timed out waiting for marker file (childExited=${procState.exited}, stderr=${procState.stderrTail})`);
+    assert.equal(procState.exited, false, `Child exited unexpectedly before SIGKILL (code=${procState.exitInfo?.code}, signal=${procState.exitInfo?.signal}, stderr=${procState.stderrTail})`);
+
+    const killed = procState.child.kill("SIGKILL");
+    assert.equal(killed, true, "Failed to deliver SIGKILL to child process");
+    await waitWithTimeout(procState.exitPromise, 10000, "child exit after SIGKILL");
 
     const cp = await loadAndValidateCheckpoint(path.join(env.runsBaseDir, runId), runId);
     assert.equal(cp.lastCompletedStep, "REPAIR_STARTED");
@@ -705,7 +787,23 @@ test("22. genuine child-process SIGKILL mid-repair recovers cleanly without dupl
     assert.equal(resumed.checkpoint.attemptCount, 1);
     assert.equal(resumed.auditorInput?.testsUnchanged, true);
     assert.equal(resumed.auditorInput?.candidateTestResults?.failedCount, 0);
+    assert.equal(resumed.auditorInput?.candidateTestResults?.passedCount, 3);
+
+    const evText = await fs.readFile(path.join(resumed.runDir, "events.jsonl"), "utf8");
+    const events = evText.split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l) as { eventType?: string; metadata?: Record<string, unknown> });
+    assert.equal(events.filter((e) => e.eventType === "repair.tirion.completed").length, 0);
+    const resumeCompleted = events.filter((e) => e.eventType === "repair.resume.completed");
+    assert.equal(resumeCompleted.length, 1);
+    assert.equal(resumeCompleted[0]?.metadata?.["tirionReinvoked"], false);
   } finally {
+    if (procState.child && !procState.exited && procState.child.exitCode === null && procState.child.signalCode === null && procState.exitPromise) {
+      try {
+        procState.child.kill("SIGKILL");
+      } catch {}
+      try {
+        await waitWithTimeout(procState.exitPromise, 5000, "cleanup child exit");
+      } catch {}
+    }
     await cleanupEnv(env.sampleRoot, env.runsBaseDir);
   }
 });
