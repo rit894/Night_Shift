@@ -36,3 +36,5 @@ Thumbs.db
 # Local run evidence
 runs/*
 !runs/.gitkeep
+lcov.info
+.scannerwork/
