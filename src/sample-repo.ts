@@ -45,6 +45,8 @@ export interface CouponTestResults {
   baseCommitId: string;
   testsFile: string;
   testsFileSha256: string;
+  baseTestsSha256?: string;
+  targetTestsSha256?: string;
   testsUnchanged: boolean;
   passedCount: number;
   failedCount: number;
@@ -59,6 +61,75 @@ export function normalizeLf(text: string): string {
 
 export function sha256Hex(text: string): string {
   return crypto.createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+export function hashRawBytes(buf: Buffer): string {
+  return crypto.createHash("sha256").update(buf).digest("hex");
+}
+
+function validateSafeRelativeFilePath(filePath: string): string {
+  if (
+    !filePath ||
+    typeof filePath !== "string" ||
+    filePath.includes("\0") ||
+    filePath.includes("..") ||
+    filePath.includes("\\") ||
+    path.isAbsolute(filePath) ||
+    /^[a-zA-Z]:/.test(filePath)
+  ) {
+    throw new Error(`Invalid relative file path: ${String(filePath)}`);
+  }
+  return filePath;
+}
+
+export async function readGitBlobBytes(options: {
+  repoDir: string;
+  ref: string;
+  filePath: string;
+}): Promise<Buffer> {
+  const safeRef = validateCommitRef(options.ref);
+  const safeFile = validateSafeRelativeFilePath(options.filePath);
+  const res = await execFileAsync(
+    "git",
+    ["show", "--end-of-options", `${safeRef}:${safeFile}`],
+    {
+      cwd: options.repoDir,
+      shell: false,
+      windowsHide: true,
+      timeout: 15000,
+      maxBuffer: 10 * 1024 * 1024,
+      encoding: "buffer",
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_OPTIONAL_LOCKS: "0"
+      }
+    }
+  );
+  return Buffer.isBuffer(res.stdout) ? res.stdout : Buffer.from(res.stdout);
+}
+
+export async function verifyWorkingTreeTestHash(
+  workspaceDir: string,
+  expectedSha256: string,
+  testFile: string = "coupon.test.ts"
+): Promise<{ actualSha256: string; matches: boolean }> {
+  const safeFile = validateSafeRelativeFilePath(testFile);
+  const fullPath = path.resolve(workspaceDir, safeFile);
+  const rel = path.relative(path.resolve(workspaceDir), fullPath);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`Test file path escapes workspace: ${safeFile}`);
+  }
+  const stat = await fs.lstat(fullPath);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(`Test file must be a regular non-symlink file: ${safeFile}`);
+  }
+  const rawBytes = await fs.readFile(fullPath);
+  const actualSha256 = hashRawBytes(rawBytes);
+  return {
+    actualSha256,
+    matches: actualSha256 === expectedSha256
+  };
 }
 
 export function parseTapCouponResults(tapOutput: string): TestCaseResult[] {
@@ -77,6 +148,7 @@ export function parseTapCouponResults(tapOutput: string): TestCaseResult[] {
       const status = match[1];
       const name = match[2]?.trim() ?? "";
       const passed = status === "ok";
+
       let boundary: "29:59" | "30:00" | "30:01" | "other" = "other";
       if (name.includes("29:59")) {
         boundary = "29:59";
@@ -101,7 +173,6 @@ export function parseTapCouponResults(tapOutput: string): TestCaseResult[] {
 
       let failureDetail: string | undefined = undefined;
       if (!passed) {
-        // Look ahead for YAML block
         const detailLines: string[] = [];
         let j = i + 1;
         while (j < lines.length && detailLines.length < 6) {
@@ -117,7 +188,13 @@ export function parseTapCouponResults(tapOutput: string): TestCaseResult[] {
           if (/^(ok|not ok)\s+\d+/.test(trimmed)) {
             break;
           }
-          if (trimmed.startsWith("error:") || trimmed.startsWith("actual:") || trimmed.startsWith("expected:") || trimmed.startsWith("message:") || trimmed.startsWith("operator:")) {
+          if (
+            trimmed.startsWith("error:") ||
+            trimmed.startsWith("actual:") ||
+            trimmed.startsWith("expected:") ||
+            trimmed.startsWith("message:") ||
+            trimmed.startsWith("operator:")
+          ) {
             detailLines.push(trimmed);
           } else if (detailLines.length > 0 && trimmed !== "") {
             detailLines.push(trimmed);
@@ -157,11 +234,11 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
   await fs.mkdir(repoDir, { recursive: true });
 
   const couponSourceRaw = await fs.readFile(path.join(projectRoot, "sample", "coupon", "coupon.ts"), "utf8");
-  const couponTestRaw = await fs.readFile(path.join(projectRoot, "sample", "coupon", "coupon.test.ts"), "utf8");
+  const couponTestRaw = await fs.readFile(path.join(projectRoot, "sample", "coupon", "coupon.test.ts"));
   const couponReadmeRaw = await fs.readFile(path.join(projectRoot, "sample", "coupon", "README.md"), "utf8");
 
   const couponSource = normalizeLf(couponSourceRaw);
-  const couponTest = normalizeLf(couponTestRaw);
+  const couponTestBytes = couponTestRaw;
   const couponReadme = normalizeLf(couponReadmeRaw);
 
   if (!couponSource.includes("return ageSeconds < COUPON_EXPIRY_SECONDS;")) {
@@ -191,14 +268,14 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
   };
 
   await git(["-c", "core.autocrlf=false", "init", "-b", "main"]);
+  await git(["config", "core.autocrlf", "false"]);
 
-  // 1. base
   const baseCouponContent = couponSource.replace(
     "return ageSeconds < COUPON_EXPIRY_SECONDS;",
     "return ageSeconds < 3600;"
   );
   await fs.writeFile(path.join(repoDir, "coupon.ts"), baseCouponContent, "utf8");
-  await fs.writeFile(path.join(repoDir, "coupon.test.ts"), couponTest, "utf8");
+  await fs.writeFile(path.join(repoDir, "coupon.test.ts"), couponTestBytes);
   await fs.writeFile(path.join(repoDir, "README.md"), couponReadme, "utf8");
 
   await git(["add", "coupon.ts", "coupon.test.ts", "README.md"]);
@@ -208,7 +285,6 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
   });
   const baseCommitId = await git(["rev-parse", "HEAD"]);
 
-  // 2. scenario/faulty
   await git(["checkout", "-b", "scenario/faulty"]);
   const faultyCouponContent = couponSource.replace(
     "return ageSeconds < COUPON_EXPIRY_SECONDS;",
@@ -223,7 +299,6 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
   const faultyCommitId = await git(["rev-parse", "HEAD"]);
   const faultyShortId = await git(["rev-parse", "--short", "HEAD"]);
 
-  // 3. scenario/correct
   await git(["checkout", baseCommitId]);
   await git(["checkout", "-b", "scenario/correct"]);
   await fs.writeFile(path.join(repoDir, "coupon.ts"), couponSource, "utf8");
@@ -235,7 +310,6 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
   const correctCommitId = await git(["rev-parse", "HEAD"]);
   const correctShortId = await git(["rev-parse", "--short", "HEAD"]);
 
-  // 4. scenario/vague
   await git(["checkout", "-b", "scenario/vague"]);
   const vagueCouponContent = couponSource.replace(
     "return ageSeconds < COUPON_EXPIRY_SECONDS;",
@@ -260,7 +334,7 @@ export async function setupSampleRepo(options?: { projectRoot?: string; sampleRo
     schemaVersion: "1.0.0",
     repoDir: repoDirRelOrAbs,
     baseCommitId,
-    baseTestsSha256: sha256Hex(couponTest),
+    baseTestsSha256: hashRawBytes(couponTestBytes),
     scenarios: {
       faulty: {
         branch: "scenario/faulty",
@@ -300,7 +374,7 @@ export async function readSampleManifest(options?: { projectRoot?: string; sampl
   try {
     const content = await fs.readFile(manifestPath, "utf8");
     return JSON.parse(content) as SampleRepoManifest;
-  } catch (err) {
+  } catch {
     throw new Error("Sample repository manifest not found. Please run npm run sample:setup first.");
   }
 }
@@ -321,7 +395,12 @@ export async function runCouponTestsForRevision(options: {
       shell: false,
       windowsHide: true,
       timeout: 15000,
-      encoding: "utf8"
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_OPTIONAL_LOCKS: "0"
+      }
     });
     return stdout.trim();
   };
@@ -329,24 +408,37 @@ export async function runCouponTestsForRevision(options: {
   const commitId = await git(["rev-parse", "--verify", "--end-of-options", `${safeRef}^{commit}`]);
   const baseCommitResolved = await git(["rev-parse", "--verify", "--end-of-options", `${safeBase}^{commit}`]);
 
-  const targetTestContentRaw = await git(["show", "--end-of-options", `${commitId}:coupon.test.ts`]);
-  const baseTestContentRaw = await git(["show", "--end-of-options", `${baseCommitResolved}:coupon.test.ts`]);
+  const targetTestBuf = await readGitBlobBytes({
+    repoDir: options.repoDir,
+    ref: commitId,
+    filePath: "coupon.test.ts"
+  });
+  const baseTestBuf = await readGitBlobBytes({
+    repoDir: options.repoDir,
+    ref: baseCommitResolved,
+    filePath: "coupon.test.ts"
+  });
+  const couponTsBuf = await readGitBlobBytes({
+    repoDir: options.repoDir,
+    ref: commitId,
+    filePath: "coupon.ts"
+  });
 
-  const targetTestContent = normalizeLf(targetTestContentRaw);
-  const baseTestContent = normalizeLf(baseTestContentRaw);
-
-  const baseSha = sha256Hex(baseTestContent);
-  const targetSha = sha256Hex(targetTestContent);
+  const baseSha = hashRawBytes(baseTestBuf);
+  const targetSha = hashRawBytes(targetTestBuf);
   const testsUnchanged = baseSha === targetSha;
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "nightshift-coupon-run-"));
 
   try {
     await fs.writeFile(path.join(tmpDir, "package.json"), JSON.stringify({ type: "module" }) + "\n", "utf8");
+    await fs.writeFile(path.join(tmpDir, "coupon.ts"), couponTsBuf);
+    await fs.writeFile(path.join(tmpDir, "coupon.test.ts"), baseTestBuf);
 
-    const couponTsRaw = await git(["show", "--end-of-options", `${commitId}:coupon.ts`]);
-    await fs.writeFile(path.join(tmpDir, "coupon.ts"), normalizeLf(couponTsRaw), "utf8");
-    await fs.writeFile(path.join(tmpDir, "coupon.test.ts"), baseTestContent, "utf8");
+    const writtenCheck = await verifyWorkingTreeTestHash(tmpDir, baseSha, "coupon.test.ts");
+    if (!writtenCheck.matches) {
+      throw new Error(`Written test file integrity check failed: expected ${baseSha}, got ${writtenCheck.actualSha256}`);
+    }
 
     const tsxLoaderUrl = pathToFileURL(path.resolve(projectRoot, "node_modules", "tsx", "dist", "loader.mjs")).href;
 
@@ -400,7 +492,9 @@ export async function runCouponTestsForRevision(options: {
       commitId,
       baseCommitId: baseCommitResolved,
       testsFile: "coupon.test.ts",
-      testsFileSha256: baseSha,
+      testsFileSha256: targetSha,
+      baseTestsSha256: baseSha,
+      targetTestsSha256: targetSha,
       testsUnchanged,
       passedCount,
       failedCount,

@@ -14,6 +14,9 @@
     "sample:test": "tsx src/sample-cli.ts test",
     "sample:investigate": "tsx src/sample-cli.ts investigate",
     "phase2:demo": "tsx src/phase2-cli.ts",
+    "repair": "tsx src/repair-cli.ts",
+    "repair:resume": "tsx src/repair-cli.ts resume",
+    "phase3:demo": "tsx src/phase3-demo-cli.ts",
     "test": "tsx --test tests/*.test.ts",
     "handoff": "tsx src/index.ts"
   },
