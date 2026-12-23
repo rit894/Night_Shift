@@ -31,6 +31,7 @@ Thumbs.db
 
 # Generated local Phase 2 sample repository
 .sample-repo/
+.sample-backlog/
 
 # Local run evidence
 runs/*

@@ -14,9 +14,7 @@ export async function main(): Promise<void> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  main().catch(err => {
-    console.error(err);
-    process.exitCode = 1;
-  });
-}
+main().catch(err => {
+  console.error(err);
+  process.exitCode = 1;
+});
