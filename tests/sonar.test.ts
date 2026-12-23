@@ -599,6 +599,7 @@ test("token never appears in returned object even when scanner throws error cont
       baselineRevision: sha1.trim(),
       candidateRevision: sha2.trim(),
       runId: "run_token_leak",
+      auditId: "audit_1",
       config,
       runScanner: fakeScanner,
     });
@@ -608,6 +609,6 @@ test("token never appears in returned object even when scanner throws error cont
     assert.strictEqual(result.reason?.includes(secretToken), false);
     assert.ok(result.reason?.includes("[REDACTED]"));
   } finally {
-    await rm(repoDir, { recursive: true, force: true }, () => {});
+    await rm(repoDir, { recursive: true, force: true });
   }
 });
