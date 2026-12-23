@@ -39,6 +39,7 @@ Fix ONLY the allowed implementation file(s): ${allowedFilesList}.
 Explicitly forbid modifying coupon.test.ts, tests, README.md, configs, dependencies, or creating extra files.
 Explicitly forbid calling shell or git commands.
 Make the minimal code fix in ${allowedFilesList} and stop immediately after saving the edit.
+Change only the lines needed to make the failing assertions pass. Leave all other code exactly as it is, even if you notice other problems in it: quality problems are judged separately by SonarQube and the human reviewer.
 `;
 }
 
