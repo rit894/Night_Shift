@@ -41,6 +41,7 @@ import {
   type TirionRepairAdapter,
 } from "./phase3-tirion.js";
 import { createOmegaRepairWorker, type OmegaRepairWorker } from "./phase3-omega.js";
+import { isTransientWorkflowError } from "./retry.js";
 
 export interface RunRepairOptions {
   rawInput: unknown;
@@ -56,6 +57,7 @@ export interface RunRepairOptions {
   omegaTimeoutMs?: number;
   omegaWorker?: OmegaRepairWorker;
   tirionAdapter?: TirionRepairAdapter;
+  resuming?: boolean;
 }
 
 export interface ResumeRepairOptions {
@@ -66,6 +68,10 @@ export interface ResumeRepairOptions {
   projectRoot?: string;
   runsBaseDir?: string;
   authorizedFiles?: readonly string[];
+  omegaWorker?: OmegaRepairWorker;
+  tirionAdapter?: TirionRepairAdapter;
+  omegaModel?: string;
+  omegaTimeoutMs?: number;
 }
 
 export interface RepairWorkflowOutcome {
@@ -347,7 +353,6 @@ async function verifyAndFinalizeCandidate(params: {
     checkpoint.lastCompletedStep = "BLOCKED";
     checkpoint.updatedAt = utcNow();
     checkpoint.error = errMsg;
-    await saveCheckpoint(runDir, checkpoint);
     const repairResult = buildRepairResult({
       checkpoint,
       claim,
@@ -368,6 +373,7 @@ async function verifyAndFinalizeCandidate(params: {
       tirionResult,
       verificationStatus: "blocked",
     });
+    await saveCheckpoint(runDir, checkpoint);
     await appendRepairEvent(runDir, {
       runId: checkpoint.runId,
       taskId: checkpoint.taskId,
@@ -416,7 +422,6 @@ async function verifyAndFinalizeCandidate(params: {
     checkpoint.lastCompletedStep = "FAILED";
     checkpoint.updatedAt = utcNow();
     checkpoint.error = errMsg;
-    await saveCheckpoint(runDir, checkpoint);
     const repairResult = buildRepairResult({
       checkpoint,
       claim,
@@ -437,6 +442,7 @@ async function verifyAndFinalizeCandidate(params: {
       tirionResult,
       verificationStatus: "failed",
     });
+    await saveCheckpoint(runDir, checkpoint);
     await appendRepairEvent(runDir, {
       runId: checkpoint.runId,
       taskId: checkpoint.taskId,
@@ -469,7 +475,6 @@ async function verifyAndFinalizeCandidate(params: {
   checkpoint.lastCompletedStep = "AWAITING_AUDITOR";
   checkpoint.status = "awaiting_auditor";
   checkpoint.updatedAt = utcNow();
-  await saveCheckpoint(runDir, checkpoint);
 
   const reasons = [
     "Confirmed boundary mismatch reproduced on original revision.",
@@ -496,6 +501,7 @@ async function verifyAndFinalizeCandidate(params: {
     tirionResult,
     verificationStatus: "awaiting_auditor",
   });
+  await saveCheckpoint(runDir, checkpoint);
   await appendRepairEvent(runDir, {
     runId: checkpoint.runId,
     taskId: checkpoint.taskId,
@@ -527,10 +533,11 @@ async function verifyAndFinalizeCandidate(params: {
 export async function runRepairWorkflow(options: RunRepairOptions): Promise<RepairWorkflowOutcome> {
   const projectRoot = path.resolve(options.projectRoot ?? process.cwd());
   const runsBaseDir = path.resolve(options.runsBaseDir ?? path.join(projectRoot, process.env.NIGHTSHIFT_RUNS_DIR || "runs"));
-  const runId = options.runId ?? createRunId();
-  const taskId = createTaskId();
-  const runDir = await ensureNewRunDir(runsBaseDir, runId);
-  const createdAt = utcNow();
+  const runId = options.runId ?? (options.resuming ? (() => { throw new Error("runId required when resuming"); })() : createRunId());
+  const existingCheckpoint = options.resuming ? await loadAndValidateCheckpoint(getRunDir(runsBaseDir, runId), runId) : null;
+  const taskId = options.resuming && existingCheckpoint ? existingCheckpoint.taskId : createTaskId();
+  const runDir = options.resuming ? getRunDir(runsBaseDir, runId) : await ensureNewRunDir(runsBaseDir, runId);
+  const createdAt = options.resuming && existingCheckpoint ? existingCheckpoint.createdAt : utcNow();
   const omegaModel = options.omegaModel ?? process.env.OMEGA_MODEL ?? "google:gemini-3.5-flash-lite";
   const omegaTimeoutMs = options.omegaTimeoutMs ?? 60000;
   const authorizedFiles = options.authorizedFiles ?? DEFAULT_AUTHORIZED_SAMPLE_FILES;
@@ -762,23 +769,6 @@ export async function runRepairWorkflow(options: RunRepairOptions): Promise<Repa
       fileSnapshots[f] = await fs.readFile(path.join(ws.workspacePath, f), "utf8");
     }
 
-    checkpoint = {
-      ...checkpoint,
-      lastCompletedStep: "REPAIR_STARTED",
-      status: "running",
-      attemptCount: 1,
-      updatedAt: utcNow(),
-    };
-    await saveCheckpoint(runDir, checkpoint);
-    await appendRepairEvent(runDir, {
-      runId,
-      taskId,
-      agent: "orchestrator",
-      eventType: "repair.started",
-      status: "started",
-      metadata: { attemptCount: 1, allowedFiles },
-    });
-
     const workerOut = await omegaWorker(
       { runId, originalRevision: input.originalRevision, claim, allowedFiles, beforeTests, fileSnapshots },
       { model: omegaModel, timeoutMs: omegaTimeoutMs }
@@ -797,6 +787,23 @@ export async function runRepairWorkflow(options: RunRepairOptions): Promise<Repa
         targetFile: workerOut.directive.targetFile,
         ...(workerOut.usage ? { usage: workerOut.usage } : {}),
       },
+    });
+
+    checkpoint = {
+      ...checkpoint,
+      lastCompletedStep: "REPAIR_STARTED",
+      status: "running",
+      attemptCount: 1,
+      updatedAt: utcNow(),
+    };
+    await saveCheckpoint(runDir, checkpoint);
+    await appendRepairEvent(runDir, {
+      runId,
+      taskId,
+      agent: "orchestrator",
+      eventType: "repair.started",
+      status: "started",
+      metadata: { attemptCount: 1, allowedFiles },
     });
 
     tirionResult = await tirionAdapter({
@@ -922,6 +929,19 @@ export async function runRepairWorkflow(options: RunRepairOptions): Promise<Repa
     });
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    if (isTransientWorkflowError(errMsg) && checkpoint.attemptCount === 0) {
+      checkpoint = { ...checkpoint, status: "stopped", updatedAt: utcNow() };
+      await saveCheckpoint(runDir, checkpoint);
+      await appendRepairEvent(runDir, {
+        runId,
+        taskId,
+        agent: "orchestrator",
+        eventType: "repair.deferred",
+        status: "failed",
+        metadata: { error: errMsg },
+      });
+      throw err;
+    }
     checkpoint = { ...checkpoint, status: "failed", lastCompletedStep: "FAILED", updatedAt: utcNow(), error: errMsg };
     await saveCheckpoint(runDir, checkpoint);
     const repairResult = buildRepairResult({ checkpoint, claim, testsUnchanged: true, changedFiles: [], omegaModel, omegaRunId, tirionSessionId: tirionResult?.sessionId ?? null, reasons: [errMsg], error: errMsg });
@@ -961,6 +981,29 @@ export async function resumeRepairWorkflow(options: ResumeRepairOptions): Promis
     if (checkpoint.lastCompletedStep === "AWAITING_AUDITOR") {
       const repairResult = existingRepairResult ?? buildRepairResult({ checkpoint, claim, testsUnchanged: true, changedFiles: existingAuditorInput?.changedFiles ?? [], omegaModel: null, omegaRunId: null, tirionSessionId: tirionResult?.sessionId ?? null, reasons: ["Already awaiting auditor; no duplicate actions performed."] });
       return { runId: checkpoint.runId, taskId: checkpoint.taskId, runDir, status: checkpoint.status, lastCompletedStep: checkpoint.lastCompletedStep, checkpoint, repairResult, auditorInput: existingAuditorInput, tirionResult, exitCode: 0 };
+    }
+
+    if (
+      (checkpoint.lastCompletedStep === "INPUT_VALIDATED" ||
+        checkpoint.lastCompletedStep === "FAILURE_REPRODUCED" ||
+        checkpoint.lastCompletedStep === "WORKSPACE_CREATED") &&
+      checkpoint.attemptCount === 0
+    ) {
+      return await runRepairWorkflow({
+        rawInput: rawInput ?? {},
+        repoDir: options.repoDir,
+        sampleRoot: options.sampleRoot,
+        baseCommitId: options.baseCommitId,
+        projectRoot,
+        runsBaseDir,
+        runId: options.runId,
+        authorizedFiles,
+        resuming: true,
+        omegaWorker: options.omegaWorker,
+        tirionAdapter: options.tirionAdapter,
+        omegaModel: options.omegaModel,
+        omegaTimeoutMs: options.omegaTimeoutMs,
+      });
     }
 
     if (checkpoint.lastCompletedStep === "PATCH_SAVED" || checkpoint.lastCompletedStep === "TESTS_VERIFIED") {

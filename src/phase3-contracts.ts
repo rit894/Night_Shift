@@ -790,7 +790,7 @@ export async function acquireResumeLock(runDir: string, runId: string): Promise<
         throw new Error(`Concurrent resume lock exists at ${lockPath} but failed to read: ${readErr?.message || readErr}`);
       }
 
-      let parsedLock: { pid?: number; runId?: string } = {};
+      let parsedLock: { pid?: number; runId?: string; acquiredAt?: string } = {};
       try {
         parsedLock = JSON.parse(existingContent);
       } catch {
@@ -798,25 +798,41 @@ export async function acquireResumeLock(runDir: string, runId: string): Promise<
       }
 
       const lockedPid = parsedLock.pid;
-      if (lockedPid && typeof lockedPid === "number") {
-        const alive = await isPidAlive(lockedPid);
-        if (alive) {
-          throw new Error(`Concurrent resume already in progress for run ${runId} (pid ${lockedPid})`);
-        } else {
-          // Stale lock from dead process, remove and retry once
-          try {
-            await fs.unlink(lockPath);
-          } catch (unlinkErr: any) {
-            throw new Error(`Failed to remove stale resume lock at ${lockPath}: ${unlinkErr?.message || unlinkErr}`);
-          }
+      const isLivePid = Boolean(lockedPid && typeof lockedPid === "number" && (await isPidAlive(lockedPid)));
 
-          const handle2 = await fs.open(lockPath, "wx");
-          await handle2.writeFile(lockPayload, "utf8");
-          await handle2.close();
-          return lockPath;
+      let isStale = false;
+      if (!isLivePid) {
+        if (!existingContent || existingContent.trim() === "" || Object.keys(parsedLock).length === 0) {
+          isStale = true;
+        } else {
+          try {
+            const stat = await fs.stat(lockPath);
+            const ageMs = Date.now() - stat.mtimeMs;
+            if (ageMs > 10000) {
+              isStale = true;
+            }
+          } catch {
+            isStale = true;
+          }
         }
+      }
+
+      if (isLivePid) {
+        throw new Error(`Concurrent resume already in progress for run ${runId} (pid ${lockedPid})`);
+      } else if (isStale) {
+        // Stale or empty/unparseable lock file or mtime > 10s, remove and retry once
+        try {
+          await fs.unlink(lockPath);
+        } catch (unlinkErr: any) {
+          throw new Error(`Failed to remove stale resume lock at ${lockPath}: ${unlinkErr?.message || unlinkErr}`);
+        }
+
+        const handle2 = await fs.open(lockPath, "wx");
+        await handle2.writeFile(lockPayload, "utf8");
+        await handle2.close();
+        return lockPath;
       } else {
-        throw new Error(`Concurrent resume lock exists at ${lockPath} with invalid or missing PID`);
+        throw new Error(`Concurrent resume lock exists at ${lockPath} with live or recent activity`);
       }
     } else {
       throw new Error(`Failed to acquire resume lock at ${lockPath}: ${err?.message || err}`);

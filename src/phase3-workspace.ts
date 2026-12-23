@@ -137,6 +137,29 @@ export async function createIsolatedRepairWorkspace(options: {
     throw new Error(`Workspace path escapes worktreesBase: ${workspacePath}`);
   }
 
+  // Before creating the worktree, if the worktree folder or the branch repair/<runId> already exists,
+  // remove only those and then create them fresh. Never touch any other branch or folder.
+  try {
+    await execGit(options.repoDir, ["worktree", "remove", "--force", workspacePath]);
+  } catch {
+    // ignore
+  }
+  try {
+    await fs.rm(workspacePath, { recursive: true, force: true });
+  } catch {
+    // ignore
+  }
+  try {
+    await execGit(options.repoDir, ["worktree", "prune"]);
+  } catch {
+    // ignore
+  }
+  try {
+    await execGit(options.repoDir, ["branch", "-D", repairBranch]);
+  } catch {
+    // ignore
+  }
+
   await fs.mkdir(worktreesBase, { recursive: true });
 
   await execGit(options.repoDir, [
@@ -414,6 +437,7 @@ export async function capturePatchAndCommitCandidate(options: {
 
   const patchBuf = await execGitBuffer(options.workspacePath, [
     "diff",
+    "HEAD",
     "--no-ext-diff",
     "--no-textconv",
     "--no-color",
