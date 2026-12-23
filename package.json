@@ -17,6 +17,9 @@
     "repair": "tsx src/repair-cli.ts",
     "repair:resume": "tsx src/repair-cli.ts resume",
     "phase3:demo": "tsx src/phase3-demo-cli.ts",
+    "nightops": "tsx src/nightops-cli.ts",
+    "backlog:setup": "tsx src/backlog-cli.ts",
+    "coverage": "node --import tsx --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=lcov.info --test tests/*.test.ts",
     "test": "tsx --test tests/*.test.ts",
     "handoff": "tsx src/index.ts"
   },
