@@ -1,0 +1,140 @@
+{
+  "schemaVersion": "1.0.0",
+  "runId": "run_20261223_142903_dd9ad642",
+  "originalRevision": "3ca5f0dd29bfe36c916f34e15608dce8bb1f1627",
+  "candidateRevision": "468aaad6240b4803a7e79fad83f424a28b952560",
+  "claim": "Keep coupons valid until 30 minutes have elapsed",
+  "decision": "ready_for_human_review",
+  "blocks": [],
+  "reviewRequired": true,
+  "qualityCheck": {
+    "runId": "run_20261223_142903_dd9ad642",
+    "commitSha": "468aaad6240b4803a7e79fad83f424a28b952560",
+    "sonarProjectKey": "rit894_night-shift-candidate",
+    "analysisId": "8980ec48-a28c-461e-9442-8af97026797c",
+    "status": "OK",
+    "analyzedAt": "2026-12-23T14:31:31.426Z",
+    "baselineRevision": "157708e044b3edb12e83a63d181d5e74410e59a2",
+    "dashboardUrl": "https://sonarcloud.io/dashboard?id=rit894_night-shift-candidate",
+    "conditions": [
+      {
+        "metric": "new_reliability_rating",
+        "status": "OK",
+        "actual": "1",
+        "threshold": "1"
+      },
+      {
+        "metric": "new_security_rating",
+        "status": "OK",
+        "actual": "1",
+        "threshold": "1"
+      },
+      {
+        "metric": "new_maintainability_rating",
+        "status": "OK",
+        "actual": "1",
+        "threshold": "1"
+      },
+      {
+        "metric": "new_coverage",
+        "status": "OK",
+        "actual": "0.0",
+        "threshold": "80"
+      },
+      {
+        "metric": "new_duplicated_lines_density",
+        "status": "OK",
+        "actual": "0.0",
+        "threshold": "3"
+      },
+      {
+        "metric": "new_security_hotspots_reviewed",
+        "status": "OK",
+        "actual": "100.0",
+        "threshold": "100"
+      }
+    ],
+    "reason": null
+  },
+  "agentReview": {
+    "verdict": "concur",
+    "explanation": "The patch correctly replaces rounded minute-based comparison with precise second-based comparison using COUPON_EXPIRY_SECONDS, resolving the failing test at 29:59 and correctly passing all unit tests without introducing quality or coverage regressions.",
+    "concerns": []
+  },
+  "agentOmegaRunId": "run_648212ed-3569-4dc3-b425-8acd9d405bde",
+  "originalTests": {
+    "commitId": "3ca5f0dd29bfe36c916f34e15608dce8bb1f1627",
+    "baseCommitId": "157708e044b3edb12e83a63d181d5e74410e59a2",
+    "testsFile": "coupon.test.ts",
+    "testsFileSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "baseTestsSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "targetTestsSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "testsUnchanged": true,
+    "passedCount": 2,
+    "failedCount": 1,
+    "totalCount": 3,
+    "exitCode": 1,
+    "cases": [
+      {
+        "name": "29:59 (1799s) - valid",
+        "boundary": "29:59",
+        "expected": "valid (true)",
+        "actual": "expired (false)",
+        "passed": false,
+        "failureDetail": "error: |- Expected values to be strictly equal: false !== true code: 'ERR_ASSERTION' name: 'AssertionError' expected: true"
+      },
+      {
+        "name": "30:00 (1800s) - expired",
+        "boundary": "30:00",
+        "expected": "expired (false)",
+        "actual": "expired (false)",
+        "passed": true
+      },
+      {
+        "name": "30:01 (1801s) - expired",
+        "boundary": "30:01",
+        "expected": "expired (false)",
+        "actual": "expired (false)",
+        "passed": true
+      }
+    ]
+  },
+  "candidateTests": {
+    "commitId": "468aaad6240b4803a7e79fad83f424a28b952560",
+    "baseCommitId": "157708e044b3edb12e83a63d181d5e74410e59a2",
+    "testsFile": "coupon.test.ts",
+    "testsFileSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "baseTestsSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "targetTestsSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "testsUnchanged": true,
+    "passedCount": 3,
+    "failedCount": 0,
+    "totalCount": 3,
+    "exitCode": 0,
+    "cases": [
+      {
+        "name": "29:59 (1799s) - valid",
+        "boundary": "29:59",
+        "expected": "valid (true)",
+        "actual": "valid (true)",
+        "passed": true
+      },
+      {
+        "name": "30:00 (1800s) - expired",
+        "boundary": "30:00",
+        "expected": "expired (false)",
+        "actual": "expired (false)",
+        "passed": true
+      },
+      {
+        "name": "30:01 (1801s) - expired",
+        "boundary": "30:01",
+        "expected": "expired (false)",
+        "actual": "expired (false)",
+        "passed": true
+      }
+    ]
+  },
+  "patchPath": "patch.diff",
+  "auditedAt": "2026-12-23T14:31:33.630Z"
+}

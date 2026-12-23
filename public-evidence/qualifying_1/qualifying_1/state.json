@@ -1,0 +1,129 @@
+{
+  "nightRunId": "qualifying_1",
+  "createdAt": "2026-12-23T11:28:26.966Z",
+  "baseCommitId": "157708e044b3edb12e83a63d181d5e74410e59a2",
+  "processed": {
+    "1e55f0ba0165ccf62c6fdef1f3403a7eadc71ed5": {
+      "outcome": "ready_for_human_review",
+      "message": "Reject coupons at or after 30 minutes from issuance",
+      "repairRunId": "run_20261223_112829_2c705291",
+      "reasons": [],
+      "finishedAt": "2026-12-23T11:30:23.133Z"
+    },
+    "bcb979a43187e208b757aba403b7cd4caaffb479": {
+      "outcome": "no_change_needed",
+      "message": "Reject coupons at or after 1800 seconds from issuance",
+      "repairRunId": null,
+      "reasons": [
+        "All fixed-clock boundary tests passed; no mismatch confirmed and repair not authorized."
+      ],
+      "finishedAt": "2026-12-23T11:45:26.318Z"
+    },
+    "8fadf16b384a58d87db8d190ae8b22824a956315": {
+      "outcome": "ready_for_human_review",
+      "message": "Add coupon comparison and reject coupons at or after 30 minutes",
+      "repairRunId": "run_20261223_120029_f98ab7a0",
+      "reasons": [],
+      "finishedAt": "2026-12-23T12:03:01.149Z"
+    },
+    "471040d6474b352848180849feac4dd50d5502a6": {
+      "outcome": "needs_human",
+      "message": "Improve coupon handling",
+      "repairRunId": null,
+      "reasons": [
+        "Claim is not testable or grounded; human review required and automated edit prohibited.",
+        "Mismatch not confirmed or review required."
+      ],
+      "finishedAt": "2026-12-23T12:18:05.025Z"
+    },
+    "ff99dbc12f47720e8064f1448174fdcaa224dd4e": {
+      "outcome": "ready_for_human_review",
+      "message": "Coupons must be rejected once 1800 seconds old",
+      "repairRunId": "run_20261223_123308_ae2c9e55",
+      "reasons": [],
+      "finishedAt": "2026-12-23T12:35:41.888Z"
+    },
+    "121dc1a65746fe30290eccb25d141fcc8951ecaf": {
+      "outcome": "no_change_needed",
+      "message": "Return false for coupons aged 30 minutes or more",
+      "repairRunId": null,
+      "reasons": [
+        "All fixed-clock boundary tests passed; no mismatch confirmed and repair not authorized."
+      ],
+      "finishedAt": "2026-12-23T12:50:45.285Z"
+    },
+    "a2b9421d684b3a4fb0ba1efff068e20b3ad72ee0": {
+      "outcome": "ready_for_human_review",
+      "message": "Expire coupons at 30 minutes using whole minutes",
+      "repairRunId": "run_20261223_130548_146e6baf",
+      "reasons": [],
+      "finishedAt": "2026-12-23T13:08:14.867Z"
+    },
+    "5aaaeb9d0b5c507923c5dc3f7d76ff33da034e75": {
+      "outcome": "ready_for_human_review",
+      "message": "Accept coupons younger than 30 minutes",
+      "repairRunId": "run_20261223_132318_587382f1",
+      "reasons": [],
+      "finishedAt": "2026-12-23T13:25:51.833Z"
+    },
+    "95bcf2c223057b3dcc743bcf2c3ae63c720b3bbe": {
+      "outcome": "needs_human",
+      "message": "Tidy up and clean up coupon logic",
+      "repairRunId": null,
+      "reasons": [
+        "Claim is not testable or grounded; human review required and automated edit prohibited.",
+        "Mismatch not confirmed or review required."
+      ],
+      "finishedAt": "2026-12-23T13:40:55.352Z"
+    },
+    "b9b72db40a84d4dd886464b24775da9c621a3b3f": {
+      "outcome": "ready_for_human_review",
+      "message": "Set coupon lifetime to exactly 30 minutes",
+      "repairRunId": "run_20261223_135603_b157b460",
+      "reasons": [],
+      "finishedAt": "2026-12-23T13:58:56.661Z"
+    },
+    "4da8cc500cbee92d8e5ce8118202c07b2d9a845c": {
+      "outcome": "no_change_needed",
+      "message": "Reject coupons at or after 30 minutes using an expiry check",
+      "repairRunId": null,
+      "reasons": [
+        "All fixed-clock boundary tests passed; no mismatch confirmed and repair not authorized."
+      ],
+      "finishedAt": "2026-12-23T14:14:00.213Z"
+    },
+    "3ca5f0dd29bfe36c916f34e15608dce8bb1f1627": {
+      "outcome": "ready_for_human_review",
+      "message": "Keep coupons valid until 30 minutes have elapsed",
+      "repairRunId": "run_20261223_142903_dd9ad642",
+      "reasons": [],
+      "finishedAt": "2026-12-23T14:31:33.642Z"
+    },
+    "e196bbf1983ddf351d400eeb8674f69501c01f79": {
+      "outcome": "blocked",
+      "message": "Describe coupons and reject them at or after 30 minutes",
+      "repairRunId": "run_20261223_144640_a388b893",
+      "reasons": [
+        "failed_quality_check: Quality check status is ERROR.",
+        "human_review_required: The quality check failed with an ERROR status due to the new reliability rating not meeting the threshold (actual 3 vs threshold 1)."
+      ],
+      "finishedAt": "2026-12-23T14:49:26.942Z"
+    },
+    "7a57cfdea13892e978bec11d8b63ece463b37f0b": {
+      "outcome": "no_change_needed",
+      "message": "Treat coupons aged 1800 seconds or more as expired",
+      "repairRunId": null,
+      "reasons": [
+        "All fixed-clock boundary tests passed; no mismatch confirmed and repair not authorized."
+      ],
+      "finishedAt": "2026-12-23T15:04:37.819Z"
+    }
+  },
+  "current": null,
+  "budget": {
+    "used": 124,
+    "limit": 300
+  },
+  "polls": 24,
+  "followUps": {}
+}

@@ -1,0 +1,10 @@
+diff --git a/coupon.ts b/coupon.ts
+index 4fe8511..b76116f 100644
+--- a/coupon.ts
++++ b/coupon.ts
+@@ -1,4 +1,4 @@
+-export const COUPON_EXPIRY_SECONDS = 30 * 60 + 5;
++export const COUPON_EXPIRY_SECONDS = 30 * 60;
+ 
+ export interface Coupon {
+   code: string;

@@ -1,0 +1,13 @@
+diff --git a/coupon.ts b/coupon.ts
+index cd1f393..b76116f 100644
+--- a/coupon.ts
++++ b/coupon.ts
+@@ -18,7 +18,7 @@ export function getCouponAgeSeconds(coupon: Coupon, nowMs: number): number {
+ 
+ export function isCouponValid(coupon: Coupon, nowMs: number): boolean {
+   const ageSeconds = getCouponAgeSeconds(coupon, nowMs);
+-  return Math.round(ageSeconds / 60) < 30;
++  return ageSeconds < COUPON_EXPIRY_SECONDS;
+ }
+ 
+ export function isCouponExpired(coupon: Coupon, nowMs: number): boolean {

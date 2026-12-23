@@ -1,0 +1,141 @@
+{
+  "schemaVersion": "1.0.0",
+  "runId": "run_20261223_130548_146e6baf",
+  "originalRevision": "a2b9421d684b3a4fb0ba1efff068e20b3ad72ee0",
+  "candidateRevision": "d2bc3dc5beb634ffda3d3c2df9c5330082210d54",
+  "claim": "Expire coupons at 30 minutes using whole minutes",
+  "decision": "ready_for_human_review",
+  "blocks": [],
+  "reviewRequired": true,
+  "qualityCheck": {
+    "runId": "run_20261223_130548_146e6baf",
+    "commitSha": "d2bc3dc5beb634ffda3d3c2df9c5330082210d54",
+    "sonarProjectKey": "rit894_night-shift-candidate",
+    "analysisId": "5710cb26-ae2a-4887-a755-1aaf821d53d7",
+    "status": "OK",
+    "analyzedAt": "2026-12-23T13:08:11.571Z",
+    "baselineRevision": "157708e044b3edb12e83a63d181d5e74410e59a2",
+    "dashboardUrl": "https://sonarcloud.io/dashboard?id=rit894_night-shift-candidate",
+    "conditions": [
+      {
+        "metric": "new_reliability_rating",
+        "status": "OK",
+        "actual": "1",
+        "threshold": "1"
+      },
+      {
+        "metric": "new_security_rating",
+        "status": "OK",
+        "actual": "1",
+        "threshold": "1"
+      },
+      {
+        "metric": "new_maintainability_rating",
+        "status": "OK",
+        "actual": "1",
+        "threshold": "1"
+      },
+      {
+        "metric": "new_coverage",
+        "status": "OK",
+        "actual": "0.0",
+        "threshold": "80"
+      },
+      {
+        "metric": "new_duplicated_lines_density",
+        "status": "OK",
+        "actual": "0.0",
+        "threshold": "3"
+      },
+      {
+        "metric": "new_security_hotspots_reviewed",
+        "status": "OK",
+        "actual": "100.0",
+        "threshold": "100"
+      }
+    ],
+    "reason": null
+  },
+  "agentReview": {
+    "verdict": "concur",
+    "explanation": "The patch correctly changes the coupon validity logic from <= 30 minutes to < 30 minutes, aligning with the requirement to expire coupons at 30 minutes using whole minutes. All tests now pass successfully.",
+    "concerns": []
+  },
+  "agentOmegaRunId": "run_d3c9849b-70df-4433-aa5a-bd259343b2ae",
+  "originalTests": {
+    "commitId": "a2b9421d684b3a4fb0ba1efff068e20b3ad72ee0",
+    "baseCommitId": "157708e044b3edb12e83a63d181d5e74410e59a2",
+    "testsFile": "coupon.test.ts",
+    "testsFileSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "baseTestsSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "targetTestsSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "testsUnchanged": true,
+    "passedCount": 1,
+    "failedCount": 2,
+    "totalCount": 3,
+    "exitCode": 1,
+    "cases": [
+      {
+        "name": "29:59 (1799s) - valid",
+        "boundary": "29:59",
+        "expected": "valid (true)",
+        "actual": "valid (true)",
+        "passed": true
+      },
+      {
+        "name": "30:00 (1800s) - expired",
+        "boundary": "30:00",
+        "expected": "expired (false)",
+        "actual": "valid (true)",
+        "passed": false,
+        "failureDetail": "error: |- Expected values to be strictly equal: true !== false code: 'ERR_ASSERTION' name: 'AssertionError' expected: false"
+      },
+      {
+        "name": "30:01 (1801s) - expired",
+        "boundary": "30:01",
+        "expected": "expired (false)",
+        "actual": "valid (true)",
+        "passed": false,
+        "failureDetail": "error: |- Expected values to be strictly equal: true !== false code: 'ERR_ASSERTION' name: 'AssertionError' expected: false"
+      }
+    ]
+  },
+  "candidateTests": {
+    "commitId": "d2bc3dc5beb634ffda3d3c2df9c5330082210d54",
+    "baseCommitId": "157708e044b3edb12e83a63d181d5e74410e59a2",
+    "testsFile": "coupon.test.ts",
+    "testsFileSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "baseTestsSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "targetTestsSha256": "e83395c9da052ee4720747d7dcd71f5a4c90096fe6a6094ead30ccb45575651d",
+    "testsUnchanged": true,
+    "passedCount": 3,
+    "failedCount": 0,
+    "totalCount": 3,
+    "exitCode": 0,
+    "cases": [
+      {
+        "name": "29:59 (1799s) - valid",
+        "boundary": "29:59",
+        "expected": "valid (true)",
+        "actual": "valid (true)",
+        "passed": true
+      },
+      {
+        "name": "30:00 (1800s) - expired",
+        "boundary": "30:00",
+        "expected": "expired (false)",
+        "actual": "expired (false)",
+        "passed": true
+      },
+      {
+        "name": "30:01 (1801s) - expired",
+        "boundary": "30:01",
+        "expected": "expired (false)",
+        "actual": "expired (false)",
+        "passed": true
+      }
+    ]
+  },
+  "patchPath": "patch.diff",
+  "auditedAt": "2026-12-23T13:08:14.856Z"
+}
